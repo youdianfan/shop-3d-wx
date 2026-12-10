@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+Thumbs.db
+*.log
+
+# Cocos Creator build & cache directories
+cocos-project/library/
+cocos-project/temp/
+cocos-project/local/
+cocos-project/profiles/
+cocos-project/build/

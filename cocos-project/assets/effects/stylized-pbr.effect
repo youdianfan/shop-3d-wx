@@ -1,0 +1,77 @@
+// Copyright (c) 2026 Supermarket Sort 3D
+// 爆款轻写实卡通 PBR 着色器（暖光边缘轮廓 + 柔和漫反射 + 清漆高光）
+CCEffect %{
+  techniques:
+  - name: opaque
+    passes:
+    - vert: vs:vert
+      frag: fs:frag
+      properties:
+        albedo:       { value: [1.0, 1.0, 1.0, 1.0], editor: { type: color } }
+        rimColor:     { value: [1.0, 0.95, 0.85, 1.0], editor: { type: color } }
+        rimPower:     { value: 2.6, range: [0.5, 8.0] }
+        rimStrength:  { value: 0.42, range: [0.0, 1.5] }
+        glossiness:   { value: 36.0, range: [4.0, 128.0] }
+        specStrength: { value: 0.38, range: [0.0, 1.5] }
+}%
+
+CCProgram vs %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+  #include <builtin/uniforms/cc-local>
+
+  in vec3 a_position;
+  in vec3 a_normal;
+  in vec2 a_texCoord;
+
+  out vec3 v_worldPos;
+  out vec3 v_worldNormal;
+  out vec2 v_uv;
+
+  vec4 vert () {
+    vec4 wp = cc_matWorld * vec4(a_position, 1.0);
+    v_worldPos = wp.xyz;
+    v_worldNormal = normalize((cc_matWorldIT * vec4(a_normal, 0.0)).xyz);
+    v_uv = a_texCoord;
+    return cc_matViewProj * wp;
+  }
+}%
+
+CCProgram fs %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+
+  in vec3 v_worldPos;
+  in vec3 v_worldNormal;
+  in vec2 v_uv;
+
+  uniform Constant {
+    vec4 albedo;
+    vec4 rimColor;
+    float rimPower;
+    float rimStrength;
+    float glossiness;
+    float specStrength;
+  };
+
+  vec4 frag () {
+    vec3 N = normalize(v_worldNormal);
+    vec3 L = normalize(-cc_mainLitDir.xyz);
+    vec3 V = normalize(cc_cameraPos.xyz - v_worldPos);
+    vec3 H = normalize(L + V);
+
+    // 柔和半兰伯特光照（避免硬黑塑料死角）
+    float ndl = dot(N, L) * 0.5 + 0.5;
+    float wrapped = smoothstep(0.12, 0.95, ndl);
+    vec3 warmShadow = mix(vec3(0.42, 0.34, 0.36), vec3(1.05, 1.02, 0.98), wrapped);
+
+    // 柔和清漆高光
+    float spec = pow(max(dot(N, H), 0.0), glossiness) * specStrength;
+
+    // 暖调菲涅尔边缘高光（提升 3D 体积感）
+    float rim = pow(1.0 - max(dot(N, V), 0.0), rimPower) * rimStrength;
+
+    vec3 col = albedo.rgb * warmShadow + vec3(spec) + rimColor.rgb * rim;
+    return vec4(col, albedo.a);
+  }
+}%
