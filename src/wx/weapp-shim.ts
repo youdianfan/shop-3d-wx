@@ -1,6 +1,6 @@
 /**
  * 微信小游戏最小化运行时适配层（必须在 import Three.js 之前加载）
- * 为 Three.js 与 GSAP 提供微信环境所需的最小 DOM/Window 兼容接口
+ * 为 Three.js 与 GSAP 提供微信环境所需的最小 DOM/Window 兼容接口，并计算右上角系统胶囊安全区
  */
 interface WxGlobal {
   createCanvas: () => HTMLCanvasElement;
@@ -11,10 +11,22 @@ interface WxGlobal {
     pixelRatio: number;
     safeArea?: { top: number; bottom: number };
   };
+  getMenuButtonBoundingClientRect?: () => {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+    width: number;
+    height: number;
+  };
   onTouchStart: (cb: (res: { touches: Array<{ clientX: number; clientY: number }> }) => void) => void;
   onTouchMove: (cb: (res: { touches: Array<{ clientX: number; clientY: number }> }) => void) => void;
   onTouchEnd: (cb: () => void) => void;
   onTouchCancel: (cb: () => void) => void;
+  onHide?: (cb: () => void) => void;
+  onShow?: (cb: () => void) => void;
+  onAudioInterruptionBegin?: (cb: () => void) => void;
+  onAudioInterruptionEnd?: (cb: () => void) => void;
 }
 
 export interface WxEnvInfo {
@@ -24,6 +36,9 @@ export interface WxEnvInfo {
   dpr: number;
   safeTop: number;
   safeBottom: number;
+  /** 右上角系统胶囊底边 Y（用于顶部 HUD 精准避让，绝不被微信胶囊遮挡） */
+  menuBottom: number;
+  menuLeft: number;
   wx: WxGlobal;
 }
 
@@ -37,16 +52,25 @@ export function initWeChatShim(): WxEnvInfo {
   const safeTop = sys.safeArea ? Math.max(0, sys.safeArea.top) : 24;
   const safeBottom = sys.safeArea ? Math.max(0, height - sys.safeArea.bottom) : 16;
 
+  let menuBottom = safeTop + 40;
+  let menuLeft = width - 96;
+  try {
+    const rect = wxApi.getMenuButtonBoundingClientRect?.();
+    if (rect && rect.bottom > 0) {
+      menuBottom = rect.bottom;
+      menuLeft = rect.left;
+    }
+  } catch {
+    // Fallback to safeTop + 40
+  }
+
   // 第一次调用 wx.createCanvas() 即为小游戏主屏 Canvas
   const mainCanvas = wxApi.createCanvas();
   patchCanvasForThree(mainCanvas, width, height);
 
-  if (!g.window) {
-    g.window = g;
-  }
-  if (!g.self) {
-    g.self = g;
-  }
+  if (!g.window) g.window = g;
+  if (!g.self) g.self = g;
+
   const win = g.window as Record<string, unknown>;
   win.innerWidth = width;
   win.innerHeight = height;
@@ -96,7 +120,7 @@ export function initWeChatShim(): WxEnvInfo {
     };
   }
 
-  return { mainCanvas, width, height, dpr, safeTop, safeBottom, wx: wxApi };
+  return { mainCanvas, width, height, dpr, safeTop, safeBottom, menuBottom, menuLeft, wx: wxApi };
 }
 
 function patchCanvasForThree(canvas: HTMLCanvasElement, w: number, h: number): void {

@@ -1,7 +1,8 @@
 import { ITEM_CATALOG } from '../assets/itemCatalog';
+import type { GuidedMoveScreen } from '../core/SceneManager';
 import type { VictoryEvent } from '../gameplay/GameEngine';
 import { SUPERMARKET_ZONES, SaveManager } from '../meta/SaveManager';
-import type { GuidedMoveScreen } from '../core/SceneManager';
+import { WX_RELEASE_CONFIG } from '../platform/wxConfig';
 import type { FailReason, LevelConfig, PowerUpType } from '../types/game';
 
 export interface UIActions {
@@ -166,6 +167,7 @@ export class UIManager {
               <div class="candy-pill currency-pill">${ICONS.coin}<span>${state.coins}</span></div>
             </div>
             <div style="display:flex;gap:8px;">
+              <button class="icon-btn age-badge-btn" data-role="age" title="CADPA 适龄提示">${WX_RELEASE_CONFIG.compliance.ageRating}</button>
               <button class="icon-btn" data-role="codex" title="商品图鉴">${ICONS.book}</button>
               <button class="icon-btn" data-role="sound" title="音效开关">${
                 state.soundEnabled ? ICONS.soundOn : ICONS.soundOff
@@ -188,12 +190,20 @@ export class UIManager {
               ▶ 开始第 ${state.currentLevel} 关
             </button>
             <button class="btn-gold share-btn" data-role="share" ${canShare ? '' : 'disabled'}>
-              ${canShare ? '🎁 分享领磁铁' : '✓ 今日已领'}
+              ${canShare ? '🎁 推荐好友' : '✓ 今日已推'}
             </button>
+          </div>
+          <div class="health-advice">
+            ${WX_RELEASE_CONFIG.compliance.healthAdviceLines[0]}<br/>
+            ${WX_RELEASE_CONFIG.compliance.healthAdviceLines[1]}
           </div>
         </div>
       </div>
     `;
+
+    this.uiLayer.querySelector('[data-role="age"]')?.addEventListener('click', () => {
+      this.openAgeRatingModal();
+    });
 
     this.uiLayer.querySelector('[data-role="play"]')?.addEventListener('click', () => {
       this.actions.onStartLevel(state.currentLevel);
@@ -524,6 +534,27 @@ export class UIManager {
     this.modalLayer.querySelector('[data-role="giveup"]')?.addEventListener('click', () => {
       this.clearModals();
       this.actions.onReturnLobby();
+    });
+  }
+
+  public openAgeRatingModal(): void {
+    this.modalLayer.innerHTML = `
+      <div class="modal-backdrop">
+        <div class="modal-card">
+          <div class="modal-ribbon" style="background:linear-gradient(180deg,#43d66b,#1b9e3e);border-bottom-color:#0f6b28;">
+            ${WX_RELEASE_CONFIG.compliance.ageTitle}
+          </div>
+          <div class="howto-list">
+            ${WX_RELEASE_CONFIG.compliance.ageDetails
+              .map((line) => `<div class="howto-item"><div class="howto-desc">${line}</div></div>`)
+              .join('')}
+          </div>
+          <button class="btn-primary" data-role="close-age">我知道了</button>
+        </div>
+      </div>
+    `;
+    this.modalLayer.querySelector('[data-role="close-age"]')?.addEventListener('click', () => {
+      this.clearModals();
     });
   }
 

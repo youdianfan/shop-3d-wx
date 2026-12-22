@@ -385,6 +385,22 @@ body,
   white-space: nowrap;
 }
 
+.age-badge-btn {
+  background: linear-gradient(180deg, #43d66b 0%, #1b9e3e 100%);
+  border-bottom-color: #0e6325;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.health-advice {
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-sub);
+  opacity: 0.85;
+}
+
 /* ================= 局内沉浸 HUD ================= */
 .hud-screen {
   position: absolute;

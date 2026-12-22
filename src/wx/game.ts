@@ -6,6 +6,7 @@ import { getLevelConfig } from '../level/levelConfigs';
 import { generateLevelShelves } from '../level/LevelGenerator';
 import { SaveManager } from '../meta/SaveManager';
 import { getPlatformAdapter } from '../platform';
+import { WX_RELEASE_CONFIG } from '../platform/wxConfig';
 import type { PowerUpType } from '../types/game';
 import { WxCanvasUI } from './WxCanvasUI';
 
@@ -30,6 +31,7 @@ class WxSupermarketSortApp {
       wxEnv.dpr,
       wxEnv.safeTop,
       wxEnv.safeBottom,
+      wxEnv.menuBottom,
       this.save,
       {
         onStartLevel: (lvl) => this.startLevel(lvl),
@@ -40,6 +42,7 @@ class WxSupermarketSortApp {
         onPauseToggle: (paused) => {
           if (this.engine) this.engine.paused = paused;
         },
+        onRequestHint: () => this.showSmartHint(),
         onReturnLobby: () => this.handleGiveUpToLobby(),
         onRestartLevel: () => this.startLevel(this.activeLevelId),
         onReviveAd: () => this.handleReviveAd(),
@@ -58,6 +61,7 @@ class WxSupermarketSortApp {
         onToast: (msg) => this.ui.showToast(msg),
         onUserAction: () => {
           if (this.engine) this.engine.idleSeconds = 0;
+          this.ui.hideHandGuide();
         },
         onPostRender: (renderer) => {
           this.ui.renderOverlay(renderer);
@@ -73,7 +77,28 @@ class WxSupermarketSortApp {
     );
 
     this.bindWeChatTouch();
+    this.bindWeChatLifecycle();
     this.enterLobby();
+  }
+
+  /** 前后台切换与来电音频打断处理（防止切后台继续扣时间、iOS 切回无声） */
+  private bindWeChatLifecycle(): void {
+    wxEnv.wx.onHide?.(() => {
+      this.audio.suspend();
+      if (this.engine && !this.engine.finished && !this.engine.paused) {
+        this.engine.paused = true;
+        this.ui.openPause();
+      }
+    });
+    wxEnv.wx.onShow?.(() => {
+      this.audio.resume();
+    });
+    wxEnv.wx.onAudioInterruptionBegin?.(() => {
+      this.audio.suspend();
+    });
+    wxEnv.wx.onAudioInterruptionEnd?.(() => {
+      this.audio.resume();
+    });
   }
 
   private bindWeChatTouch(): void {
@@ -117,7 +142,6 @@ class WxSupermarketSortApp {
     this.activeLevelId = Math.max(1, levelId);
     const config = getLevelConfig(this.activeLevelId);
 
-    // 局内拖拽游玩隐藏 Banner 防误触
     this.platform.showBanner(false);
 
     if (this.activeLevelId === 3 && !this.giftedLevel3FreeProp) {
@@ -177,6 +201,22 @@ class WxSupermarketSortApp {
 
     this.scene.bindEngine(this.engine);
     this.ui.showGameHud(config);
+
+    // 进关 350ms 后自动给出第一步绿色箭头引导，帮助新手 1 秒看懂玩法
+    setTimeout(() => {
+      if (this.engine && !this.engine.finished && !this.engine.paused) {
+        this.showSmartHint();
+      }
+    }, 350);
+  }
+
+  private showSmartHint(): void {
+    const move = this.scene.getSuggestedMoveScreen();
+    if (move) {
+      this.ui.showHandGuide(move);
+    } else {
+      this.ui.showToast('当前暂无空位，可使用底部道具或暂存台');
+    }
   }
 
   private async handlePowerUp(type: PowerUpType): Promise<void> {
@@ -196,7 +236,9 @@ class WxSupermarketSortApp {
     if (res.completed) {
       this.executePowerUp(type);
     } else {
-      this.ui.showToast('未看完视频，未能领取道具');
+      this.ui.showToast(
+        WX_RELEASE_CONFIG.adEnabled ? '未看完视频，未能领取道具' : '今日免费体验次数已用完，明天再来哦'
+      );
     }
   }
 
@@ -228,7 +270,9 @@ class WxSupermarketSortApp {
       this.engine.applyRevive();
       this.ui.showToast('🔥 续命成功！+60 秒并已清理 1 组');
     } else {
-      this.ui.showToast('完整观看视频即可复活继续');
+      this.ui.showToast(
+        WX_RELEASE_CONFIG.adEnabled ? '完整观看视频即可复活继续' : '今日免费续命次数已用完'
+      );
     }
   }
 
@@ -282,7 +326,7 @@ class WxSupermarketSortApp {
     const shared = await this.platform.shareToFriend();
     if (shared && this.save.claimDailyShareReward()) {
       this.audio.playUnlock();
-      this.ui.showToast('🎁 分享成功！免费获得 1 个强力磁铁');
+      this.ui.showToast('🎁 推荐成功！获赠 1 个强力磁铁');
       this.ui.markDirty();
     }
   }

@@ -13,6 +13,20 @@ export class AudioManager {
     return this.enabled;
   }
 
+  /** 切后台或来电打断时暂停音频上下文 */
+  public suspend(): void {
+    if (this.ctx && typeof this.ctx.suspend === 'function') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  /** 回到前台时恢复音频上下文（防止 iOS 切回静音） */
+  public resume(): void {
+    if (this.enabled && this.ctx && typeof this.ctx.resume === 'function') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   private ensureContext(): AudioContext | null {
     if (!this.enabled) return null;
     if (!this.ctx) {
