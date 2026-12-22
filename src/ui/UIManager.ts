@@ -1,4 +1,5 @@
 import { ITEM_CATALOG } from '../assets/itemCatalog';
+import { drawItemCodexIcon } from '../assets/itemIcons';
 import type { GuidedMoveScreen } from '../core/SceneManager';
 import type { VictoryEvent } from '../gameplay/GameEngine';
 import { SUPERMARKET_ZONES, SaveManager } from '../meta/SaveManager';
@@ -177,8 +178,8 @@ export class UIManager {
 
           <div class="lobby-title-block">
             <div class="title-plaque">
-              <div class="lobby-title">爆款理货员 3D</div>
-              <div class="lobby-subtitle">SUPERMARKET SORT · 精品超市三消</div>
+              <div class="lobby-title">温馨货架理货员</div>
+              <div class="lobby-subtitle">暖心超市货架整理三消</div>
             </div>
           </div>
         </div>
@@ -561,13 +562,14 @@ export class UIManager {
   public openCodexModal(): void {
     const discovered = new Set(this.save.getState().discoveredItems);
     this.actions.onCodexOpenChanged(true);
+    const pct = Math.round((discovered.size / ITEM_CATALOG.length) * 100);
 
     const itemsHtml = ITEM_CATALOG.map((item) => {
       const seen = discovered.has(item.id);
       return `
-        <div class="codex-item ${seen ? '' : 'locked'}">
-          <div class="codex-swatch" style="background:${item.primaryColor};"></div>
-          <div class="codex-name">${seen ? item.name : '???'}</div>
+        <div class="codex-item ${seen ? 'unlocked' : 'locked'}">
+          <canvas class="codex-thumb" width="96" height="96" data-item-id="${item.id}" data-locked="${seen ? '0' : '1'}"></canvas>
+          <div class="codex-name">${seen ? item.name : '未解锁'}</div>
         </div>
       `;
     }).join('');
@@ -576,13 +578,25 @@ export class UIManager {
       <div class="modal-backdrop">
         <div class="modal-card codex-card">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <div class="modal-title">超市商品图鉴 (${discovered.size}/${ITEM_CATALOG.length})</div>
+            <div class="modal-title">📖 超市商品图鉴 (${discovered.size}/${ITEM_CATALOG.length})</div>
             <button class="icon-btn" data-role="close-codex">✕</button>
           </div>
+          <div class="codex-prog-track"><div class="codex-prog-fill" style="width:${pct}%"></div></div>
           <div class="codex-grid">${itemsHtml}</div>
         </div>
       </div>
     `;
+
+    // 渲染每件商品的彩色/灰色剪影微缩插画
+    this.modalLayer.querySelectorAll<HTMLCanvasElement>('.codex-thumb').forEach((canvas) => {
+      const id = canvas.dataset.itemId;
+      const locked = canvas.dataset.locked === '1';
+      const item = ITEM_CATALOG.find((i) => i.id === id);
+      const ctx = canvas.getContext('2d');
+      if (item && ctx) {
+        drawItemCodexIcon(ctx, item, 48, 48, 74, locked);
+      }
+    });
 
     this.modalLayer.querySelector('[data-role="close-codex"]')?.addEventListener('click', () => {
       this.clearModals();

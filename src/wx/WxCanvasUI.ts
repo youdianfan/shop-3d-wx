@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ITEM_CATALOG } from '../assets/itemCatalog';
+import { drawItemCodexIcon } from '../assets/itemIcons';
 import type { GuidedMoveScreen } from '../core/SceneManager';
 import type { VictoryEvent } from '../gameplay/GameEngine';
 import { SUPERMARKET_ZONES, SaveManager } from '../meta/SaveManager';
@@ -218,7 +219,11 @@ export class WxCanvasUI {
     for (let i = this.hitRects.length - 1; i >= 0; i--) {
       const r = this.hitRects[i];
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
-        r.onClick();
+        try {
+          r.onClick();
+        } catch (err) {
+          console.error('[WxCanvasUI] tap handler error:', err);
+        }
         return true;
       }
     }
@@ -326,11 +331,11 @@ export class WxCanvasUI {
       () => this.actions.onToggleSound()
     );
 
-    // 招牌标题
+    // 招牌标题（与微信注册名保持完全一致，确保小游戏备案与提审一次通过）
     const plaqueW = Math.min(276, W - 40);
     this.drawRoundRect(ctx, (W - plaqueW) / 2, topY + 46, plaqueW, 56, 18, '#FF7043', '#FFE082');
-    this.drawText(ctx, '爆款理货员 3D', W / 2, topY + 66, '#FFFFFF', 22, true);
-    this.drawText(ctx, '温馨 3D 超市货架三消', W / 2, topY + 89, '#FFE082', 11, true);
+    this.drawText(ctx, '温馨货架理货员', W / 2, topY + 66, '#FFFFFF', 22, true);
+    this.drawText(ctx, '暖心超市货架整理三消', W / 2, topY + 89, '#FFE082', 11, true);
 
     // 底部《健康游戏忠告》（微信审核硬性要求）
     const healthH = 34;
@@ -694,63 +699,114 @@ export class WxCanvasUI {
       });
     } else if (this.modal?.kind === 'codex') {
       const page = this.modal.page;
-      const pageSize = 15;
+      const pageSize = 9;
       const totalPages = Math.ceil(ITEM_CATALOG.length / pageSize);
       const discovered = new Set(this.save.getState().discoveredItems);
-      const cardH = 420;
+      const cardH = Math.min(488, H - 110);
       const cy = (H - cardH) / 2;
-      this.drawRoundRect(ctx, cx, cy, cardW, cardH, 22, '#FFFDF9', '#E8C59E');
-      this.drawText(
-        ctx,
-        `📖 商品图鉴 (${discovered.size}/${ITEM_CATALOG.length})`,
-        cx + 18,
-        cy + 28,
-        '#4A2311',
-        16,
-        true,
-        'left'
-      );
-      this.drawButton(ctx, cx + cardW - 46, cy + 12, 32, 32, '✕', '#EFEBE9', '#4A2311', 15, () => {
+
+      // 收藏册卡片主体
+      this.drawRoundRect(ctx, cx, cy, cardW, cardH, 24, '#FFFBF4', '#E5BC8A');
+      // 暖橙色顶部丝带栏
+      this.drawRoundRect(ctx, cx + 10, cy + 10, cardW - 20, 46, 16, '#FF8A4C');
+      this.drawText(ctx, '📖 超市商品图鉴', cx + 24, cy + 33, '#FFFFFF', 17, true, 'left');
+      this.drawButton(ctx, cx + cardW - 46, cy + 17, 32, 32, '✕', 'rgba(255,255,255,0.9)', '#4A2311', 15, () => {
         this.modal = null;
         this.dirty = true;
       });
 
+      // 收集进度条
+      const progY = cy + 64;
+      const progW = cardW - 32;
+      this.drawText(
+        ctx,
+        `已收集 ${discovered.size} / ${ITEM_CATALOG.length} 种精选商品`,
+        cx + 16,
+        progY + 6,
+        '#7D4C32',
+        11,
+        true,
+        'left'
+      );
+      const pct = Math.min(1, discovered.size / ITEM_CATALOG.length);
+      this.drawRoundRect(ctx, cx + 16, progY + 18, progW, 8, 4, '#EFE2D1');
+      if (pct > 0) {
+        this.drawRoundRect(ctx, cx + 16, progY + 18, Math.max(12, progW * pct), 8, 4, '#FFB300');
+      }
+
+      // 3x3 精致收藏卡网格（已发现彩色高光插画 / 未发现高级灰剪影预览图）
       const cols = 3;
-      const cellW = (cardW - 44) / cols;
-      const cellH = 54;
+      const gap = 9;
+      const cellW = (cardW - 32 - gap * 2) / cols;
+      const gridTop = progY + 34;
+      const availH = cardH - (gridTop - cy) - 56;
+      const cellH = Math.min(104, Math.floor((availH - gap * 2) / 3));
       const slice = ITEM_CATALOG.slice(page * pageSize, (page + 1) * pageSize);
+
       slice.forEach((item, idx) => {
         const col = idx % cols;
         const row = Math.floor(idx / cols);
-        const ix = cx + 14 + col * (cellW + 8);
-        const iy = cy + 56 + row * (cellH + 7);
+        const ix = cx + 16 + col * (cellW + gap);
+        const iy = gridTop + row * (cellH + gap);
         const seen = discovered.has(item.id);
-        this.drawRoundRect(ctx, ix, iy, cellW, cellH, 10, seen ? '#FFF3E0' : '#EEEEEE');
-        ctx.fillStyle = seen ? item.primaryColor : '#BDBDBD';
-        ctx.beginPath();
-        ctx.arc(ix + 16, iy + 27, 9, 0, Math.PI * 2);
-        ctx.fill();
-        this.drawText(ctx, seen ? item.name.slice(0, 4) : '???', ix + 30, iy + 27, '#4A2311', 10, true, 'left');
+
+        if (seen) {
+          this.drawRoundRect(ctx, ix, iy, cellW, cellH, 14, '#FFFDF9', '#F0C892');
+          // 柔和背景光晕
+          ctx.fillStyle = 'rgba(255, 224, 150, 0.25)';
+          ctx.beginPath();
+          ctx.arc(ix + cellW / 2, iy + cellH * 0.42, Math.min(cellW, cellH) * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // 未解锁：柔和灰底 + 虚线边框 + 灰色商品外形剪影预览图
+          this.drawRoundRect(ctx, ix, iy, cellW, cellH, 14, '#F1F3F6', '#D5DBE2');
+        }
+
+        const iconSize = Math.min(cellW * 0.62, cellH * 0.56);
+        drawItemCodexIcon(ctx, item, ix + cellW / 2, iy + cellH * 0.42, iconSize, !seen);
+
+        // 底部名称条
+        const nameY = iy + cellH - 14;
+        this.drawText(
+          ctx,
+          seen ? item.name.slice(0, 5) : '未解锁',
+          ix + cellW / 2,
+          nameY,
+          seen ? '#4A2311' : '#949CA6',
+          11,
+          seen
+        );
       });
 
       // 分页栏（完整查看 30 种商品）
-      const footY = cy + cardH - 46;
-      this.drawButton(ctx, cx + 16, footY, 84, 32, '← 上一页', page > 0 ? '#FFE082' : '#EEEEEE', '#4A2311', 12, () => {
-        if (page > 0) {
-          this.modal = { kind: 'codex', page: page - 1 };
-          this.dirty = true;
+      const footY = cy + cardH - 44;
+      this.drawButton(
+        ctx,
+        cx + 16,
+        footY,
+        88,
+        32,
+        '← 上一页',
+        page > 0 ? '#FFD54F' : '#ECEFF1',
+        page > 0 ? '#4A2311' : '#9E9E9E',
+        12,
+        () => {
+          if (page > 0) {
+            this.modal = { kind: 'codex', page: page - 1 };
+            this.dirty = true;
+          }
         }
-      });
+      );
       this.drawText(ctx, `${page + 1} / ${totalPages}`, W / 2, footY + 16, '#7D4C32', 13, true);
       this.drawButton(
         ctx,
-        cx + cardW - 100,
+        cx + cardW - 104,
         footY,
-        84,
+        88,
         32,
         '下一页 →',
-        page < totalPages - 1 ? '#FFE082' : '#EEEEEE',
-        '#4A2311',
+        page < totalPages - 1 ? '#FFD54F' : '#ECEFF1',
+        page < totalPages - 1 ? '#4A2311' : '#9E9E9E',
         12,
         () => {
           if (page < totalPages - 1) {

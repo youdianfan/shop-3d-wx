@@ -1,5 +1,7 @@
 /**
- * Web Audio API ASMR 音效合成引擎（兼容微信小游戏 wx.createInnerAudioContext 外部资源回退）
+ * Web Audio API ASMR 音效合成引擎（完全兼容微信小游戏 wx.createWebAudioContext 与浏览器 WebAudio）
+ * 注意：微信小游戏 AudioNode.connect() 返回 undefined（不支持链式调用），且 resume/suspend 可能不返回 Promise，
+ * 因此所有连接拆分写法并全程 try/catch 兜底，确保音效永不阻塞任何交互逻辑。
  */
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -13,233 +15,145 @@ export class AudioManager {
     return this.enabled;
   }
 
-  /** 切后台或来电打断时暂停音频上下文 */
   public suspend(): void {
-    if (this.ctx && typeof this.ctx.suspend === 'function') {
-      this.ctx.suspend().catch(() => {});
+    try {
+      if (this.ctx && typeof this.ctx.suspend === 'function') {
+        const res = this.ctx.suspend();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch {
+      // ignore
     }
   }
 
-  /** 回到前台时恢复音频上下文（防止 iOS 切回静音） */
   public resume(): void {
-    if (this.enabled && this.ctx && typeof this.ctx.resume === 'function') {
-      this.ctx.resume().catch(() => {});
+    try {
+      if (this.enabled && this.ctx && typeof this.ctx.resume === 'function') {
+        const res = this.ctx.resume();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch {
+      // ignore
     }
   }
 
   private ensureContext(): AudioContext | null {
     if (!this.enabled) return null;
-    if (!this.ctx) {
-      const g = globalThis as unknown as {
-        wx?: { createWebAudioContext?: () => AudioContext };
-        AudioContext?: typeof AudioContext;
-        webkitAudioContext?: typeof AudioContext;
-      };
-      if (g.wx && typeof g.wx.createWebAudioContext === 'function') {
-        try {
+    try {
+      if (!this.ctx) {
+        const g = globalThis as unknown as {
+          wx?: { createWebAudioContext?: () => AudioContext };
+          AudioContext?: typeof AudioContext;
+          webkitAudioContext?: typeof AudioContext;
+        };
+        if (g.wx && typeof g.wx.createWebAudioContext === 'function') {
           this.ctx = g.wx.createWebAudioContext();
-        } catch {
-          this.ctx = null;
-        }
-      } else {
-        const AudioCtx = g.AudioContext || g.webkitAudioContext;
-        if (AudioCtx) {
-          this.ctx = new AudioCtx();
+        } else {
+          const AudioCtx = g.AudioContext || g.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
         }
       }
+      if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+        const res = this.ctx.resume();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
-      this.ctx.resume().catch(() => {});
+  }
+
+  private playTone(
+    type: OscillatorType,
+    freqStart: number,
+    freqEnd: number,
+    duration: number,
+    peakGain: number,
+    delay = 0
+  ): void {
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, t);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + duration);
+      }
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(peakGain, t + Math.min(0.015, duration * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+      // 必须拆分 connect，不能链式调用（微信小游戏 connect 返回 undefined）
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + duration + 0.02);
+    } catch {
+      // 任何音频异常都不应影响游戏交互
     }
-    return this.ctx;
   }
 
   /** 清脆“啵”拾取音效 */
   public playPickup(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(680, now + 0.065);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.18, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.09);
+    this.playTone('sine', 340, 680, 0.08, 0.18);
   }
 
   /** 货架落位轻脆“哒” */
   public playPlace(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(160, now + 0.06);
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.08);
+    this.playTone('triangle', 280, 160, 0.075, 0.16);
   }
 
   /** 无效放置回弹音 */
   public playBounceBack(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(150, now + 0.11);
-    gain.gain.setValueAtTime(0.1, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.125);
+    this.playTone('sine', 220, 150, 0.11, 0.1);
   }
 
   /** 三消连击阶梯升调和弦 */
   public playMatch(combo: number): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const semitoneShift = Math.min(combo - 1, 10);
-    const baseFreq = 523.25 * Math.pow(2, semitoneShift / 12); // C5 upward
-    const notes = [baseFreq, baseFreq * 1.25, baseFreq * 1.5];
-
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      const t = now + idx * 0.045;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.16, t + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.26);
+    const semitoneShift = Math.min(Math.max(0, combo - 1), 10);
+    const baseFreq = 523.25 * Math.pow(2, semitoneShift / 12);
+    [baseFreq, baseFreq * 1.25, baseFreq * 1.5].forEach((freq, idx) => {
+      this.playTone('triangle', freq, freq, 0.24, 0.16, idx * 0.045);
     });
   }
 
   /** 后排补位滑动音 */
   public playShelfSlide(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(180, now);
-    osc.frequency.exponentialRampToValueAtTime(310, now + 0.12);
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.15);
+    this.playTone('sine', 180, 310, 0.14, 0.06);
   }
 
   /** 碎冰解冻音 */
   public playIceBreak(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
     [1320, 1760, 2240].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      const t = now + i * 0.025;
-      osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.7, t + 0.09);
-      gain.gain.setValueAtTime(0.11, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.11);
+      this.playTone('sine', freq, freq * 0.7, 0.095, 0.11, i * 0.025);
     });
   }
 
   /** 锁链解锁 / 盲盒翻开 */
   public playUnlock(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
     [440, 659.25, 880].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      const t = now + i * 0.05;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.14, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.2);
+      this.playTone('sine', freq, freq, 0.18, 0.14, i * 0.05);
     });
   }
 
   /** 胜利号角 */
   public playVictory(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const melody = [523.25, 659.25, 783.99, 1046.5];
-    melody.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      const t = now + idx * 0.09;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.18, t + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.38);
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      this.playTone('triangle', freq, freq, 0.34, 0.18, idx * 0.09);
     });
   }
 
   /** 失败提示音 */
   public playFail(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
     [330, 293.66, 246.94].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      const t = now + idx * 0.12;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.08, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.24);
+      this.playTone('sawtooth', freq, freq * 0.94, 0.22, 0.08, idx * 0.12);
     });
   }
 
   /** 按钮点击 */
   public playClick(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(580, now);
-    osc.frequency.exponentialRampToValueAtTime(420, now + 0.04);
-    gain.gain.setValueAtTime(0.09, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.055);
+    this.playTone('sine', 580, 420, 0.05, 0.09);
   }
 }

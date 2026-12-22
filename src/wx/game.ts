@@ -102,23 +102,30 @@ class WxSupermarketSortApp {
   }
 
   private bindWeChatTouch(): void {
+    const getXY = (touch: { clientX?: number; clientY?: number; x?: number; y?: number }) => ({
+      x: touch.clientX ?? touch.x ?? 0,
+      y: touch.clientY ?? touch.y ?? 0,
+    });
+
     wxEnv.wx.onTouchStart((res) => {
       const touch = res.touches?.[0];
       if (!touch) return;
-      const handledByUI = this.ui.handleTap(touch.clientX, touch.clientY);
+      const { x, y } = getXY(touch);
+      const handledByUI = this.ui.handleTap(x, y);
       if (handledByUI) {
         this.dragging3D = false;
         return;
       }
       this.dragging3D = true;
-      this.scene.handlePointerDownXY(touch.clientX, touch.clientY);
+      this.scene.handlePointerDownXY(x, y);
     });
 
     wxEnv.wx.onTouchMove((res) => {
       if (!this.dragging3D) return;
       const touch = res.touches?.[0];
       if (!touch) return;
-      this.scene.handlePointerMoveXY(touch.clientX, touch.clientY);
+      const { x, y } = getXY(touch);
+      this.scene.handlePointerMoveXY(x, y);
     });
 
     const endTouch = () => {

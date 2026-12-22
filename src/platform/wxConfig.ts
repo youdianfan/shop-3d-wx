@@ -7,7 +7,7 @@
  * 开通流量主后，将下方 adUnits 替换为真实广告位 ID，并将 adEnabled 改为 true，执行 npm run build:wx 即可发布变现版。
  */
 export const WX_RELEASE_CONFIG = {
-  appName: '爆款理货员：3D超市三消',
+  appName: '温馨货架理货员',
   /** 首次提审设为 false；开通流量主并填入真实广告位 ID 后改为 true */
   adEnabled: false,
   /** 流量主未开通时的每日免费道具/续命体验次数（确保审核员测试按钮 100% 正常可用） */

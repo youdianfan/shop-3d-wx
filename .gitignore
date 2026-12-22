@@ -3,6 +3,7 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
+*.key
 
 # Cocos Creator build & cache directories
 cocos-project/library/

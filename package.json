@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.172.0",
+    "miniprogram-ci": "^2.1.31",
     "typescript": "^5.7.3",
     "vite": "^6.0.11"
   }
